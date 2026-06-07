@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Receipt Scanner — AI Powered</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <script src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'></script>
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #13131a;
+      --surface2: #1c1c27;
+      --border: #2a2a3d;
+      --accent: #7c6dfa;
+      --accent2: #fa6d8f;
+      --text: #e8e8f0;
+      --muted: #6b6b8a;
+      --success: #6dfaaa;
+      --error: #fa6d6d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'DM Mono', monospace;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+      position: relative;
+      overflow-x: hidden;
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(ellipse at 60% 20%, rgba(124,109,250,0.08) 0%, transparent 50%),
+                  radial-gradient(ellipse at 20% 80%, rgba(250,109,143,0.06) 0%, transparent 50%);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .container {
+      width: 100%;
+      max-width: 560px;
+      position: relative;
+      z-index: 1;
+    }
+    .header { margin-bottom: 2.5rem; animation: fadeUp 0.6s ease both; }
+    .header .tag {
+      display: inline-block;
+      font-size: 0.7rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid rgba(124,109,250,0.3);
+      padding: 0.3rem 0.8rem;
+      border-radius: 2rem;
+      margin-bottom: 1rem;
+    }
+    .header h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: 2.4rem;
+      font-weight: 800;
+      line-height: 1.1;
+      background: linear-gradient(135deg, var(--text) 0%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .header p { color: var(--muted); font-size: 0.85rem; margin-top: 0.6rem; line-height: 1.6; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+      animation: fadeUp 0.6s ease 0.1s both;
+    }
+    .drop-zone {
+      border: 1.5px dashed var(--border);
+      border-radius: 12px;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s;
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(124,109,250,0.05);
+    }
+    .drop-zone input { display: none; }
+    .drop-zone .dz-icon { font-size: 2.2rem; margin-bottom: 0.8rem; display: block; }
+    .drop-zone .dz-title { font-family: 'Syne', sans-serif; font-weight: 600; font-size: 1rem; color: var(--text); margin-bottom: 0.3rem; }
+    .drop-zone .dz-sub { font-size: 0.75rem; color: var(--muted); }
+    #preview-wrap {
+      display: none;
+      margin-top: 1.2rem;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      position: relative;
+    }
+    #preview { width: 100%; max-height: 200px; object-fit: cover; display: block; }
+    #preview-wrap .remove-btn {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      background: rgba(0,0,0,0.7);
+      border: none;
+      color: white;
+      border-radius: 50%;
+      width: 28px;
+      height: 28px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .scan-btn {
+      width: 100%;
+      margin-top: 1.2rem;
+      padding: 1rem;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: white;
+      border: none;
+      border-radius: 10px;
+      font-family: 'Syne', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 0.02em;
+    }
+    .scan-btn:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+    .scan-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    .progress-wrap { display: none; margin-top: 1.2rem; }
+    .progress-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+      display: flex;
+      justify-content: space-between;
+    }
+    .progress-bar-bg { background: var(--surface2); border-radius: 99px; height: 6px; overflow: hidden; }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      border-radius: 99px;
+      width: 0%;
+      transition: width 0.4s ease;
+    }
+    .status { display: none; margin-top: 1rem; padding: 0.9rem 1rem; border-radius: 8px; font-size: 0.8rem; line-height: 1.5; }
+    .status.success { background: rgba(109,250,170,0.08); border: 1px solid rgba(109,250,170,0.2); color: var(--success); }
+    .status.error { background: rgba(250,109,109,0.08); border: 1px solid rgba(250,109,109,0.2); color: var(--error); }
+    .result-card {
+      display: none;
+      margin-top: 1.5rem;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      animation: fadeUp 0.4s ease both;
+    }
+    .result-card .store { font-family: 'Syne', sans-serif; font-size: 1.2rem; font-weight: 700; color: var(--accent); margin-bottom: 0.3rem; }
+    .result-card .date { font-size: 0.75rem; color: var(--muted); margin-bottom: 1.2rem; }
+    .items-list { list-style: none; }
+    .items-list li { display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.82rem; color: var(--text); }
+    .items-list li:last-child { border-bottom: none; }
+    .totals { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+    .totals .row { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.4rem; }
+    .totals .total-row { display: flex; justify-content: space-between; font-family: 'Syne', sans-serif; font-size: 1.1rem; font-weight: 700; color: var(--text); margin-top: 0.5rem; }
+    .dash-link { display: block; text-align: center; margin-top: 1.5rem; color: var(--muted); text-decoration: none; font-size: 0.8rem; transition: color 0.2s; animation: fadeUp 0.6s ease 0.2s both; }
+    .dash-link:hover { color: var(--accent); }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="tag">✦ AI-Powered</div>
+      <h1>Receipt<br/>Scanner</h1>
+      <p>Upload a receipt photo. AI extracts every item,<br/>price, and total — saved instantly.</p>
+    </div>
+
+    <div class="card">
+      <div class="drop-zone" id="dropZone">
+        <input type="file" id="fileInput" accept="image/*" />
+        <span class="dz-icon">📄</span>
+        <div class="dz-title">Drop receipt here or click to browse</div>
+        <div class="dz-sub">Supports JPG, PNG, WEBP</div>
+      </div>
+
+      <div id="preview-wrap">
+        <img id="preview" alt="Receipt preview" />
+        <button class="remove-btn" id="removeBtn">✕</button>
+      </div>
+
+      <button class="scan-btn" id="scanBtn" disabled>Scan Receipt</button>
+
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-label">
+          <span id="progressLabel">Initializing...</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progressFill"></div>
+        </div>
+      </div>
+
+      <div class="status" id="status"></div>
+
+      <div class="result-card" id="resultCard">
+        <div class="store" id="storeName"></div>
+        <div class="date" id="receiptDate"></div>
+        <ul class="items-list" id="itemsList"></ul>
+        <div class="totals">
+          <div class="row" id="subtotalRow"><span>Subtotal</span><span id="subtotal"></span></div>
+          <div class="row" id="taxRow"><span>Tax</span><span id="tax"></span></div>
+          <div class="total-row"><span>Total</span><span id="total"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <a class="dash-link" href="dashboard.html">→ View spending dashboard</a>
+  </div>
+
+  <script>
+    const dropZone = document.getElementById("dropZone");
+    const fileInput = document.getElementById("fileInput");
+    const preview = document.getElementById("preview");
+    const previewWrap = document.getElementById("preview-wrap");
+    const scanBtn = document.getElementById("scanBtn");
+    const status = document.getElementById("status");
+    const progressWrap = document.getElementById("progressWrap");
+    const progressFill = document.getElementById("progressFill");
+    const progressLabel = document.getElementById("progressLabel");
+    const progressPct = document.getElementById("progressPct");
+    let selectedFile = null;
+
+    dropZone.addEventListener("click", () => fileInput.click());
+    dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("dragover"); });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", e => { e.preventDefault(); dropZone.classList.remove("dragover"); handleFile(e.dataTransfer.files[0]); });
+    fileInput.addEventListener("change", () => handleFile(fileInput.files[0]));
+    document.getElementById("removeBtn").addEventListener("click", () => {
+      selectedFile = null;
+      previewWrap.style.display = "none";
+      scanBtn.disabled = true;
+      document.getElementById("resultCard").style.display = "none";
+      status.style.display = "none";
+      fileInput.value = "";
+    });
+
+    function handleFile(file) {
+      if (!file) return;
+      selectedFile = file;
+      const reader = new FileReader();
+      reader.onload = e => { preview.src = e.target.result; previewWrap.style.display = "block"; };
+      reader.readAsDataURL(file);
+      scanBtn.disabled = false;
+      status.style.display = "none";
+      document.getElementById("resultCard").style.display = "none";
+    }
+
+    function setStatus(type, msg) {
+      status.className = "status " + type;
+      status.textContent = msg;
+      status.style.display = "block";
+    }
+
+    function setProgress(label, pct) {
+      progressLabel.textContent = label;
+      progressPct.textContent = pct + "%";
+      progressFill.style.width = pct + "%";
+    }
+
+    scanBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      scanBtn.disabled = true;
+      status.style.display = "none";
+      document.getElementById("resultCard").style.display = "none";
+      progressWrap.style.display = "block";
+      setProgress("Starting OCR engine...", 5);
+
+      try {
+        // STEP 1: OCR with Tesseract
+        const worker = await Tesseract.createWorker('eng', 1, {
+          logger: m => {
+            if (m.status === 'recognizing text') {
+              setProgress("Reading receipt text...", Math.round(5 + m.progress * 60));
+            } else if (m.status === 'loading tesseract core') {
+              setProgress("Loading OCR engine...", 10);
+            } else if (m.status === 'initializing tesseract') {
+              setProgress("Initializing OCR...", 15);
+            } else if (m.status === 'loading language traineddata') {
+              setProgress("Loading language data...", 20);
+            }
+          }
+        });
+
+        const { data: { text: rawText } } = await worker.recognize(selectedFile);
+        await worker.terminate();
+
+        if (!rawText.trim()) throw new Error("No text detected. Try a clearer photo.");
+
+        setProgress("Parsing with Gemini AI...", 70);
+
+        // STEP 2: Parse with Gemini via secure Netlify proxy
+        const prompt = `You are a receipt parser. Extract structured data from this receipt OCR text.
+Return ONLY valid JSON, no markdown, no explanation, no backticks.
+
+JSON format:
+{
+  "store_name": "string",
+  "date": "YYYY-MM-DD or null",
+  "items": [
+    {"name": "string", "quantity": 1, "price": 0.00}
+  ],
+  "subtotal": 0.00,
+  "tax": 0.00,
+  "total": 0.00,
+  "currency": "USD"
+}
+
+OCR Text:
+${rawText}`;
+
+        const geminiRes = await fetch("/.netlify/functions/gemini", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+
+        const geminiData = await geminiRes.json();
+        if (!geminiRes.ok) throw new Error(geminiData.error?.message || "Gemini API error");
+
+        setProgress("Saving receipt...", 90);
+
+        const rawJson = geminiData.candidates[0].content.parts[0].text.trim();
+        const cleaned = rawJson.replace(/```json|```/g, "").trim();
+        const parsed = JSON.parse(cleaned);
+
+        // STEP 3: Save to localStorage
+        const receipt = {
+          id: Date.now().toString(),
+          store_name: parsed.store_name || "Unknown Store",
+          date: parsed.date || new Date().toISOString().split("T")[0],
+          items: parsed.items || [],
+          subtotal: parsed.subtotal,
+          tax: parsed.tax,
+          total: parsed.total || 0,
+          currency: parsed.currency || "USD",
+          created_at: new Date().toISOString()
+        };
+
+        const existing = JSON.parse(localStorage.getItem("receipts") || "[]");
+        existing.unshift(receipt);
+        localStorage.setItem("receipts", JSON.stringify(existing));
+
+        setProgress("Done!", 100);
+
+        setTimeout(() => {
+          progressWrap.style.display = "none";
+          displayResult(receipt);
+          setStatus("success", `✅ Receipt saved! ${receipt.items.length} items found.`);
+          scanBtn.disabled = false;
+        }, 400);
+
+      } catch (err) {
+        progressWrap.style.display = "none";
+        setStatus("error", "❌ " + err.message);
+        scanBtn.disabled = false;
+      }
+    });
+
+    function displayResult(r) {
+      document.getElementById("storeName").textContent = r.store_name;
+      document.getElementById("receiptDate").textContent = r.date;
+      document.getElementById("itemsList").innerHTML = r.items.map(i =>
+        `<li><span>${i.quantity > 1 ? i.quantity + "× " : ""}${i.name}</span><span>${r.currency} ${Number(i.price).toFixed(2)}</span></li>`
+      ).join("");
+      const subtotalRow = document.getElementById("subtotalRow");
+      const taxRow = document.getElementById("taxRow");
+      if (r.subtotal != null) { document.getElementById("subtotal").textContent = `${r.currency} ${Number(r.subtotal).toFixed(2)}`; subtotalRow.style.display = "flex"; } else { subtotalRow.style.display = "none"; }
+      if (r.tax != null) { document.getElementById("tax").textContent = `${r.currency} ${Number(r.tax).toFixed(2)}`; taxRow.style.display = "flex"; } else { taxRow.style.display = "none"; }
+      document.getElementById("total").textContent = `${r.currency} ${Number(r.total).toFixed(2)}`;
+      document.getElementById("resultCard").style.display = "block";
+    }
+  </script>
+</body>
+</html>
